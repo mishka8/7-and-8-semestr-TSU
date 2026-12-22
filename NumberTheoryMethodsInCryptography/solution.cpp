@@ -1,4 +1,5 @@
 #include "BigNumbers.h"
+#include "polinomial.hpp"
 
 using namespace std;
 //метод пробных делителей
@@ -1057,6 +1058,471 @@ void pPollardSixth()
     cout << "Итог: " << passed << " из " << tasks.size() << " тестов пройдено.\n";
 }
 
+// Лабораторная работа №7. Проверка многочлена из Z_p[x] на неприводимость.
+// Реализованы оба теста:
+//   Тест 1 — по критерию 1: НОД(f, x^(p^m) - x) = 1 для m = 1..[n/2];
+//   Тест 2 — по критерию 2: f | x^(p^n) - x и НОД(f, x^(p^(n/q)) - x) = 1 для простых q | n.
+
+namespace lab7
+{
+struct TestResult {
+    bool irreducible;     //true - если многочлен неприводим 
+    Polynomial divisor;   //найденный нетривиальный делитель (если есть)
+    string info;          // 
+};
+// Если НОД отличается от 1, общий множитель есть => приводимый. 
+// Если хотя бы один НОД отличается от 1, f приводим
+// Тест 1 на неприводимость
+TestResult IrreducibilityTest1(const Polynomial & f, bool verbose = false)
+{
+    TestResult res;     // ответ
+    BN p = f.p;         // модуль поля 
+    int n = f.Deg();    // степень многочлена
+
+    if (n < 1) { res.irreducible = false; res.info = "deg f < 1"; return res; }
+    if (n == 1) { res.irreducible = true; res.info = "deg f = 1"; return res; }
+
+    Polynomial x = Polynomial::X(p);                   // создаем многочлен x над полем p
+    Polynomial u = x;                                  // 1. u(x) = x
+    
+    for (int m = 1; m <= n / 2; m++) {                 // 2. [n/2] раз
+        u = PowMod(u, p, f);                           // 2.1. u = u^p mod f
+        Polynomial d = Gcd(f, u - x);                  // 2.2. d = НОД(f, u - x)
+        if (verbose)
+            cout << "  m = " << m << ": u(x) = " << u.ToString()
+                 << ",  d(x) = " << d.ToString() << "\n";
+        if (!d.IsOne()) {                              // 2.3. d != 1 -> приводим
+            res.irreducible = false;                   // показываем что приводим
+            res.divisor = d;                           // сохраняем делитель НОД 
+            res.info = "m = " + to_string(m);          // сохраняем номер итерации
+            return res;
+        }
+    }
+    res.irreducible = true;                            // 3. неприводим
+    return res;
+}
+
+// Тест 2 на неприводимость
+TestResult IrreducibilityTest2(const Polynomial & f, bool verbose = false)
+{
+    TestResult res;         //ответ 
+    BN p = f.p;             //модуль поля
+    int n = f.Deg();        //степень многочлена
+
+    if (n < 1) { res.irreducible = false; res.info = "deg f < 1"; return res; }
+    if (n == 1) { res.irreducible = true; res.info = "deg f = 1"; return res; }
+
+    Polynomial x = Polynomial::X(p);    //многочлен x над полем p
+
+    // x^(p^n) === x mod f
+    // 1. u = x^(p^n) mod f; если u != x -> приводим
+    BN e = PowBN(p, n);                             //e = p ^ n
+    Polynomial u = PowMod(x, e, f);                 //вычисляем многочлен 
+    if (verbose) cout << "  x^(p^" << n << ") mod f = " << u.ToString() << "\n";
+    if (u != x) {
+        res.irreducible = false;            //многочлен приводим
+        res.info = "x^(p^n) != x (mod f)";  
+        return res;
+    }
+
+    // 2. для каждого простого q | n
+    vector<int> qs = PrimeDivisorsInt(n);   //простые делители степени n 
+    for (int q : qs)                        //по очереди каждое q берем
+    {
+        BN eq = PowBN(p, n / q);                       // считаем n/q и возводим p в эту степень
+        u = PowMod(x, eq, f);                          // 2.1. u = x^(p^(n/q)) mod f
+        Polynomial d = Gcd(f, u - x);                  // 2.2. d = НОД(f, u - x)
+        if (verbose)
+            cout << "  q = " << q << ": x^(p^" << n / q << ") mod f = " << u.ToString()
+                 << ",  d(x) = " << d.ToString() << "\n";
+        if (!d.IsOne()) {                              // 2.3. -> приводим
+            res.irreducible = false;
+            res.divisor = d;
+            res.info = "q = " + to_string(q);
+            return res;
+        }
+    }
+    res.irreducible = true;                            // 3. неприводим
+    return res;
+}
+
+void CheckOne(const Polynomial & f, bool verbose)
+{
+    cout << "\nf(x) = " << f.ToString() << "   над Z_" << Dec(f.p)
+         << ",  deg f = " << f.Deg() << "\n";
+
+    cout << "\n[Тест 1]\n";
+    TestResult r1 = IrreducibilityTest1(f, verbose);
+    cout << "Ответ: " << (r1.irreducible ? "неприводим" : "приводим") << "\n";
+    if (!r1.irreducible && !r1.divisor.IsZero()) {
+        if (r1.divisor == f.Monic()) {
+            cout << "НОД(f, x^(p^m) - x) = f: все неприводимые множители f имеют степень, делящую "
+                 << r1.info << "\n";
+        } else {
+            Polynomial q = f / r1.divisor;
+            cout << "Найден делитель: " << r1.divisor.ToString() << "\n";
+            cout << "f(x) = (" << r1.divisor.ToString() << ") * (" << q.ToString() << ")\n";
+        }
+    }
+
+    cout << "\n[Тест 2]\n";
+    TestResult r2 = IrreducibilityTest2(f, verbose);
+    cout << "Ответ: " << (r2.irreducible ? "неприводим" : "приводим") << "\n";
+    if (!r2.irreducible) {
+        if (!r2.divisor.IsZero() && r2.divisor != f.Monic())
+            cout << "Найден делитель: " << r2.divisor.ToString() << "\n";
+        else if (!r2.divisor.IsZero())
+            cout << "НОД = f (собственный делитель тестом 2 не выделен, " << r2.info << ")\n";
+        else cout << "(делитель тестом 2 не найден: " << r2.info << ")\n";
+    }
+}
+
+// ---------------- Все многочлены из задания ----------------
+
+struct Case { int p; string coeffs; bool irreducible; };
+
+vector<Case> TaskCases()
+{
+    return {
+        // Z_2: неприводимые
+        {2, "1000 1110 1", true}, {2, "1001 0101 1", true}, {2, "1001 0110 1", true},
+        {2, "1000 0001 001", true}, {2, "1000 0011 011", true}, {2, "1000 1101 1", true},
+        {2, "1001 1100 1", true}, {2, "1000 0001 111", true}, {2, "1000 0011 101", true},
+        {2, "1000 0110 101", true},
+        // Z_2: приводимые
+        {2, "1001 1101 1", false}, {2, "1000 1111 1", false}, {2, "1000 1001 1", false},
+        {2, "1001 1110 1", false}, {2, "1001 0001 1", false}, {2, "1000 0001 011", false},
+        {2, "1000 0001 101", false}, {2, "1000 0111 101", false}, {2, "1000 0101 111", false},
+        {2, "1000 0110 111", false},
+        // Z_3: неприводимые
+        {3, "1000 21", true}, {3, "1002 11", true}, {3, "1000 012", true}, {3, "1000 022", true},
+        {3, "1000 22", true}, {3, "1001 12", true}, {3, "1021 22", true}, {3, "1000 111", true},
+        {3, "1000 121", true}, {3, "1000 201", true},
+        // Z_3: приводимые
+        {3, "1000 12", false}, {3, "1002 12", false}, {3, "1002 21", false}, {3, "1012 02", false},
+        {3, "1021 02", false}, {3, "1000 011", false}, {3, "1000 122", false}, {3, "1000 112", false},
+        {3, "1000 211", false}, {3, "1000 212", false},
+        // Z_5: неприводимые
+        {5, "1000 42", true}, {5, "1000 43", true}, {5, "1012 2", true}, {5, "1013 2", true},
+        {5, "1000 41", true}, {5, "1000 44", true}, {5, "1001 24", true}, {5, "1000 2", true},
+        {5, "1001 4", true}, {5, "1010 2", true},
+        // Z_5: приводимые
+        {5, "1000 31", false}, {5, "1000 34", false}, {5, "1000 21", false}, {5, "1001 12", false},
+        {5, "1001 23", false}, {5, "1000 4", false}, {5, "1001 2", false}, {5, "1001 3", false},
+        {5, "1011 2", false}, {5, "1012 4", false},
+    };
+}
+
+void RunAll()
+{
+    int ok = 0, total = 0;
+    for (const Case & cs : TaskCases()) {
+        BN p = MakeBN(cs.p);
+        Polynomial f = ParsePolynomial(cs.coeffs, p);
+        TestResult r1 = IrreducibilityTest1(f);
+        TestResult r2 = IrreducibilityTest2(f);
+        bool good = (r1.irreducible == cs.irreducible) && (r2.irreducible == cs.irreducible);
+        total++; if (good) ok++;
+
+        cout << "Z_" << cs.p << "  " << f.ToString();
+        cout << string(max(1, 34 - (int)f.ToString().size()), ' ');
+        cout << "T1: " << (r1.irreducible ? "неприв." : "приводим")
+             << "  T2: " << (r2.irreducible ? "неприв." : "приводим")
+             << "  ожид.: " << (cs.irreducible ? "неприв." : "приводим")
+             << (good ? "  OK" : "  MISMATCH");
+        if (!r1.irreducible && !r1.divisor.IsZero() && r1.divisor != f.Monic())
+            cout << "   делитель: " << r1.divisor.ToString();
+        cout << "\n";
+    }
+    cout << "\nСовпало: " << ok << " / " << total << "\n";
+}
+}
+
+void seventh_lab()
+{
+    cout << "Лабораторная работа 7: проверка многочлена над Z_p на неприводимость\n";
+    cout << "1 - проверить свой многочлен\n";
+    cout << "2 - прогнать все многочлены из задания\n";
+    cout << "Выбор: ";
+    int mode;
+    if (!(cin >> mode) || (mode != 1 && mode != 2)) return;
+
+    if (mode == 2) { lab7::RunAll(); return; }
+
+    string pStr;
+    cout << "p (простое): ";
+    if (!(cin >> pStr) || pStr.find_first_not_of("0123456789") != string::npos) {
+        cout << "p должно быть простым!\n";
+        return;
+    }
+    BN p; p.decIn(pStr);
+    BN t = MakeBN(5);
+    if (p < MakeBN(2) || !p.MilRabTest(t)) { cout << "p должно быть простым!\n"; return; }
+
+    cout << "Коэффициенты от старшего к младшему\n"
+            "  (например \"1000 1110 1\" или через запятую \"1,0,12,3\"): ";
+    string line;
+    if (!getline(cin >> ws, line)) return;
+    Polynomial f = ParsePolynomial(line, p);
+
+    lab7::CheckOne(f, true);
+}
+
+// Лабораторная работа №8. Проверка многочлена из Z_p[x] на примитивность (§14).
+//
+// Тест на примитивность:
+//   Вход: неприводимый f(x) степени n, разложение p^n - 1 = q1^e1 * ... * qk^ek.
+//   1. Для i = 1..k: r(x) = x^((p^n - 1)/qi) mod f(x); если r(x) = 1 -> «не примитивный».
+//   2. «примитивный».
+//
+// Перед тестом многочлен проверяется на неприводимость (тест 2 из §13),
+// дополнительно вычисляется период (показатель) Op(f) — для сверки с таблицей задания.
+
+namespace lab8
+{
+//один член разложения числа на простые множители q - число e - кратность числа
+struct PrimePower { 
+    BN q; 
+    int e; 
+}; 
+
+// Разложение N на простые множители (векторы пар q, e)
+vector<PrimePower> Factorize(BN N)
+{
+    vector<PrimePower> res;
+    BN zero = MakeBN(0), one = MakeBN(1), two = MakeBN(2), t = MakeBN(10);
+
+    auto addDivisor = [&](BN d) //позволяет убрать все вхождения  делителя и записать его кратность в пару
+    {
+        int e = 0;
+        while (N != zero && (N % d) == zero) { N = N / d; e++; }
+        if (e > 0) res.push_back({ d, e });
+    };
+
+    addDivisor(two);    //сначала убираем двойку
+    BN d = MakeBN(3);   //потом будем убирать тройки и остальные простые
+    while (N > one) {
+        if (N.MilRabTest(t)) { res.push_back({ N, 1 }); break; }
+        if (d * d > N) { res.push_back({ N, 1 }); break; }
+        addDivisor(d);
+        d = d + two;
+    }
+    return res;
+}
+
+//берем рразложение из функции выше и превращаем его в строку для вывода 
+string FactorString(const vector<PrimePower> & fs)
+{
+    if (fs.empty()) return "1";
+    string s;
+    for (size_t i = 0; i < fs.size(); i++) {
+        if (i) s += " * ";
+        s += Dec(fs[i].q);
+        if (fs[i].e > 1) s += "^" + to_string(fs[i].e);
+    }
+    return s;
+}
+
+// Тест 2 на неприводимость из прошлой лабораторной немного отличается тем что возвращает true or false
+bool IsIrreducible(const Polynomial & f)
+{
+    BN p = f.p;
+    int n = f.Deg();
+    if (n < 1) return false;
+    if (n == 1) return true;
+
+    Polynomial x = Polynomial::X(p);
+    if (PowMod(x, PowBN(p, n), f) != x) return false;
+    for (int q : PrimeDivisorsInt(n)) {
+        Polynomial u = PowMod(x, PowBN(p, n / q), f);
+        if (!Gcd(f, u - x).IsOne()) return false;
+    }
+    return true;
+}
+
+// Тест на примитивность. f должен быть неприводимым.
+// Проверяем примитивность неприводимого многочлена f с ненулевым свободным членом.
+// fs — разложение числа p^n - 1 на простые множители.
+bool PrimitivityTest(const Polynomial & f, const vector<PrimePower> & fs, bool verbose) {
+    BN p = f.p;                           //модуль коэффициентов.
+    int n = f.Deg();                      //степень многочлена f.
+    BN N = PowBN(p, n) - MakeBN(1);        //максимальный возможный порядок x.
+    Polynomial x = Polynomial::X(p);     //многочлен x с коэффициентами [0, 1].
+
+    // Проверяем каждый различный простой делитель числа N.
+    for (const PrimePower & pp : fs) {
+        BN q = pp.q;                      // Берём простой делитель q из разложения.
+        BN e = N / q;                     // Вычисляем проверяемую степень N/q.
+        Polynomial r = PowMod(x, e, f);   // Находим остаток x^e при делении на f.
+
+        if (verbose)                      // При подробном выводе показываем этот шаг.
+            cout << "  q = " << Dec(q)    // Печатаем текущий простой делитель.
+                 << ": x^" << Dec(e)      // Печатаем показатель степени.
+                 << " mod f = " << r.ToString() << "\n"; // Печатаем остаток.
+
+        // Если x^(N/q) ≡ 1 (mod f), порядок x меньше N.
+        if (r.IsOne()) return false;
+    }
+
+    return true;                          // Все проверки пройдены, порядок x равен N.
+}
+
+//находим точный показатель (период) неприводимого f - наименьшее m с x^m = 1 (mod f).
+// m | p^n - 1, поэтому стартуем с N и выкидываем простые множители, пока x^(m/q) = 1.
+// f — неприводимый многочлен с ненулевым свободным членом.
+// fs — разложение числа p^deg(f) - 1 на простые множители.
+BN Period(const Polynomial & f, const vector<PrimePower> & fs) {
+    BN p = f.p;                                // Берём модуль коэффициентов.
+    BN m = PowBN(p, f.Deg()) - MakeBN(1);      // Начинаем с порядка всей группы.
+    Polynomial x = Polynomial::X(p);          // Создаём многочлен x с вектором [0, 1].
+
+    for (const PrimePower & pp : fs) {         // Перебираем простые множители исходного m.
+        BN q = pp.q;                          // Берём очередной простой множитель.
+
+        for (int i = 0; i < pp.e; i++) {       // Пробуем убрать до pp.e множителей q.
+            BN cand = m / q;                  // Кандидат на меньший показатель.
+
+            if (PowMod(x, cand, f).IsOne())    // Проверяем, даёт ли x^cand остаток 1.
+                m = cand;                    // Да — сохраняем уменьшенный показатель.
+            else
+                break;                       // Дальше убирать этот q нельзя.
+        }
+    }
+
+    return m;                                 // Возвращаем точный показатель.
+}
+
+
+enum Kind { PRIMITIVE, IRREDUCIBLE_NOT_PRIMITIVE, REDUCIBLE };
+
+string KindName(Kind k)
+{
+    switch (k) {
+        case PRIMITIVE: return "примитивный";
+        case IRREDUCIBLE_NOT_PRIMITIVE: return "неприводимый, не примитивный";
+        default: return "приводимый (не примитивный)";
+    }
+}
+
+Kind Classify(const Polynomial & f, BN & period, vector<PrimePower> & fs, bool verbose)
+{
+    period = MakeBN(0);
+    fs.clear();
+    if (!IsIrreducible(f)) return REDUCIBLE;
+    if (f.c.front() == period) {
+        // Неприводимый f с нулевым свободным членом пропорционален x.
+        // По соглашению §14 после удаления множителя x остаётся период 1.
+        period = MakeBN(1);
+        return IRREDUCIBLE_NOT_PRIMITIVE;
+    }
+    BN N = PowBN(f.p, f.Deg()) - MakeBN(1);
+    fs = Factorize(N);
+    if (verbose)
+        cout << "p^n - 1 = " << Dec(f.p) << "^" << f.Deg() << " - 1 = " << Dec(N)
+             << " = " << FactorString(fs) << "\n";
+    bool prim = PrimitivityTest(f, fs, verbose);
+    period = Period(f, fs);
+    return prim ? PRIMITIVE : IRREDUCIBLE_NOT_PRIMITIVE;
+}
+
+// ---------------- Все многочлены из задания ----------------
+
+struct Case { int p; string coeffs; Kind kind; QBASE period; };
+
+vector<Case> TaskCases()
+{
+    const Kind P = PRIMITIVE, I = IRREDUCIBLE_NOT_PRIMITIVE, R = REDUCIBLE;
+    return {
+        // Z_2
+        {2, "1000 1110 1", P, 255}, {2, "1001 0101 1", P, 255}, {2, "1001 0110 1", P, 255},
+        {2, "1000 0001 001", P, 1023}, {2, "1000 0011 011", P, 1023},
+        {2, "1000 1101 1", I, 51}, {2, "1001 1100 1", I, 17}, {2, "1000 0001 111", I, 341},
+        {2, "1000 0011 101", I, 341}, {2, "1000 0110 101", I, 93},
+        {2, "1001 1101 1", R, 0}, {2, "1000 1111 1", R, 0}, {2, "1000 1001 1", R, 0},
+        {2, "1001 1110 1", R, 0}, {2, "1001 0001 1", R, 0}, {2, "1000 0001 011", R, 0},
+        {2, "1000 0001 101", R, 0}, {2, "1000 0111 101", R, 0}, {2, "1000 0101 111", R, 0},
+        {2, "1000 0110 111", R, 0},
+        // Z_3
+        {3, "1000 21", P, 242}, {3, "1002 11", P, 242}, {3, "1000 012", P, 728}, {3, "1000 022", P, 728},
+        {3, "1000 22", I, 121}, {3, "1001 12", I, 121}, {3, "1021 22", I, 11}, {3, "1000 111", I, 364},
+        {3, "1000 121", I, 364}, {3, "1000 201", I, 52},
+        {3, "1000 12", R, 0}, {3, "1002 12", R, 0}, {3, "1002 21", R, 0}, {3, "1012 02", R, 0},
+        {3, "1021 02", R, 0}, {3, "1000 011", R, 0}, {3, "1000 122", R, 0}, {3, "1000 112", R, 0},
+        {3, "1000 211", R, 0}, {3, "1000 212", R, 0},
+        // Z_5
+        {5, "1000 42", P, 3124}, {5, "1000 43", P, 3124}, {5, "1012 2", P, 624}, {5, "1013 2", P, 624},
+        {5, "1000 41", I, 1562}, {5, "1000 44", I, 781}, {5, "1001 24", I, 71}, {5, "1000 2", I, 16},
+        {5, "1001 4", I, 312}, {5, "1010 2", I, 48},
+        {5, "1000 31", R, 0}, {5, "1000 34", R, 0}, {5, "1000 21", R, 0}, {5, "1001 12", R, 0},
+        {5, "1001 23", R, 0}, {5, "1000 4", R, 0}, {5, "1001 2", R, 0}, {5, "1001 3", R, 0},
+        {5, "1011 2", R, 0}, {5, "1012 4", R, 0},
+    };
+}
+
+void RunAll()
+{
+    int ok = 0, total = 0;
+    for (const Case & cs : TaskCases()) {
+        BN p = MakeBN(cs.p);
+        Polynomial f = ParsePolynomial(cs.coeffs, p);
+        BN period = MakeBN(0);
+        vector<PrimePower> fs;
+        Kind k = Classify(f, period, fs, false);
+
+        bool good = (k == cs.kind) && (k == REDUCIBLE || period == MakeBN(cs.period));
+        total++; if (good) ok++;
+
+        string fstr = f.ToString();
+        cout << "Z_" << cs.p << "  " << fstr << string(max(1, 30 - (int)fstr.size()), ' ')
+             << KindName(k);
+        if (k != REDUCIBLE) cout << ", показатель " << Dec(period) << " (ожид. " << cs.period << ")";
+        cout << (good ? "  OK" : "  MISMATCH") << "\n";
+    }
+    cout << "\nСовпало: " << ok << " / " << total << "\n";
+}
+}
+
+void eighth_lab()
+{
+    cout << "Лабораторная работа 8: проверка многочлена над Z_p на примитивность\n";
+    cout << "1 - проверить свой многочлен\n";
+    cout << "2 - прогнать все многочлены из задания\n";
+    cout << "Выбор: ";
+    int mode;
+    if (!(cin >> mode) || (mode != 1 && mode != 2)) return;
+
+    if (mode == 2) { lab8::RunAll(); return; }
+
+    string pStr;
+    cout << "p (простое): ";
+    if (!(cin >> pStr) || pStr.find_first_not_of("0123456789") != string::npos) {
+        cout << "p должно быть простым!\n";
+        return;
+    }
+    BN p; p.decIn(pStr);
+    BN t = MakeBN(5);
+    if (p < MakeBN(2) || !p.MilRabTest(t)) { cout << "p должно быть простым!\n"; return; }
+
+    cout << "Коэффициенты от старшего к младшему\n"
+            "  (например \"1000 1110 1\" или через запятую \"1,0,12,3\"): ";
+    string line;
+    if (!getline(cin >> ws, line)) return;
+    Polynomial f = ParsePolynomial(line, p);
+
+    cout << "\nf(x) = " << f.ToString() << "   над Z_" << Dec(p) << ",  deg f = " << f.Deg() << "\n";
+
+    BN period = MakeBN(0);
+    vector<lab8::PrimePower> fs;
+    lab8::Kind k = lab8::Classify(f, period, fs, true);
+
+    if (k == lab8::REDUCIBLE) {
+        cout << "f(x) приводим => не примитивный (тест применим только к неприводимым)\n";
+        return;
+    }
+    cout << "Ответ: " << lab8::KindName(k) << "\n";
+    cout << "Период (показатель) Op(f) = " << Dec(period) << "\n";
+}
+
 int main()
 {
     //first_lab();
@@ -1071,7 +1537,11 @@ int main()
 
     //fifth_gelfond();
 
-    pPollardSixth();
+    //pPollardSixth();
+
+    //seventh_lab();
+
+    eighth_lab();
     
     return 0;
 }
