@@ -510,32 +510,30 @@ BN BN::operator / (const BN & number)
             while (i + len2 >= dividend.digits.size()) dividend.digits.push_back(0);
         }
 
-        DBASE qtemp = ((DBASE(dividend.digits.at(i + len2)) << BASE_SIZE) + DBASE(dividend.digits.at(i + len2 - 1))) / (DBASE(divider.digits.at(len2 - 1)));
-        DBASE rtemp = ((DBASE(dividend.digits.at(i + len2)) << BASE_SIZE) + DBASE(dividend.digits.at(i + len2 - 1))) % (DBASE(divider.digits.at(len2 - 1)));
-
-        if (qtemp == b || (DBASE(qtemp) * DBASE(divider.digits.at(len2 - 2))) > ((DBASE(rtemp) << BASE_SIZE) + DBASE(dividend.digits.at(i + len2 - 2))))
+        DBASE high = (DBASE(dividend.digits.at(i + len2)) << BASE_SIZE)
+                   + DBASE(dividend.digits.at(i + len2 - 1));
+        DBASE lead = divider.digits.at(len2 - 1);
+        DBASE qtemp = min(high / lead, b - 1);
+        DBASE rtemp = high - qtemp * lead;
+        while (rtemp < b &&
+               qtemp * divider.digits.at(len2 - 2) >
+                   (rtemp << BASE_SIZE) + dividend.digits.at(i + len2 - 2))
         {
             qtemp--;
-            rtemp = DBASE(rtemp) + DBASE(divider.digits.at(len2 - 1));
-        }
-        if (rtemp < b)
-        {
-            if (qtemp == b || (DBASE(qtemp) * DBASE(divider.digits.at(len2 - 2))) > ((DBASE(rtemp) << BASE_SIZE) + DBASE(dividend.digits.at(i + len2 - 2))))
-            {
-                qtemp--;
-                rtemp += divider.digits.at(number.digits.size() - 1);
-            }
+            rtemp += lead;
         }
 
-        BN substractor = divider * (BASE)qtemp;
-        substractor = substractor.move(i);
+        // Старшие нули нужны для оценки qtemp, но искажают сравнение BN.
+        while (dividend.digits.size() > 1 && dividend.digits.back() == 0)
+            dividend.digits.pop_back();
+        if (qtemp == 0) continue;
 
+        BN substractor = (divider * (BASE)qtemp).move(i);
         if (dividend < substractor) {
             qtemp--;
-            substractor = divider * (BASE)qtemp;
-            substractor = substractor.move(i);
+            if (qtemp == 0) continue;
+            substractor = (divider * (BASE)qtemp).move(i);
         }
-
         dividend -= substractor;
 
         quotient.digits.at(i) = (BASE)qtemp;
@@ -592,32 +590,30 @@ BN BN::operator % (const BN & number)
             while (i + len2 >= dividend.digits.size()) dividend.digits.push_back(0);
         }
 
-        DBASE qtemp = ((DBASE(dividend.digits.at(i + len2)) << BASE_SIZE) + DBASE(dividend.digits.at(i + len2 - 1))) / (DBASE(divider.digits.at(len2 - 1)));
-        DBASE rtemp = ((DBASE(dividend.digits.at(i + len2)) << BASE_SIZE) + DBASE(dividend.digits.at(i + len2 - 1))) % (DBASE(divider.digits.at(len2 - 1)));
-
-        if (qtemp == b || (DBASE(qtemp) * DBASE(divider.digits.at(len2 - 2))) > ((DBASE(rtemp) << BASE_SIZE) + DBASE(dividend.digits.at(i + len2 - 2))))
+        DBASE high = (DBASE(dividend.digits.at(i + len2)) << BASE_SIZE)
+                   + DBASE(dividend.digits.at(i + len2 - 1));
+        DBASE lead = divider.digits.at(len2 - 1);
+        DBASE qtemp = min(high / lead, b - 1);
+        DBASE rtemp = high - qtemp * lead;
+        while (rtemp < b &&
+               qtemp * divider.digits.at(len2 - 2) >
+                   (rtemp << BASE_SIZE) + dividend.digits.at(i + len2 - 2))
         {
             qtemp--;
-            rtemp = DBASE(rtemp) + DBASE(divider.digits.at(len2 - 1));
-        }
-        if (rtemp < b)
-        {
-            if (qtemp == b || (DBASE(qtemp) * DBASE(divider.digits.at(len2 - 2))) > ((DBASE(rtemp) << BASE_SIZE) + DBASE(dividend.digits.at(i + len2 - 2))))
-            {
-                qtemp--;
-                rtemp += divider.digits.at(number.digits.size() - 1);
-            }
+            rtemp += lead;
         }
 
-        BN substractor = divider * (BASE)qtemp;
-        substractor = substractor.move(i);
+        // Старшие нули нужны для оценки qtemp, но искажают сравнение BN.
+        while (dividend.digits.size() > 1 && dividend.digits.back() == 0)
+            dividend.digits.pop_back();
+        if (qtemp == 0) continue;
 
+        BN substractor = (divider * (BASE)qtemp).move(i);
         if (dividend < substractor) {
             qtemp--;
-            substractor = divider * (BASE)qtemp;
-            substractor = substractor.move(i);
+            if (qtemp == 0) continue;
+            substractor = (divider * (BASE)qtemp).move(i);
         }
-
         dividend -= substractor;
     }
     dividend /= d;
@@ -1194,41 +1190,22 @@ BN BN::strPrimeGen(const int & size, const int & tt)
 
 void BN::randomizeRange(BN min, BN max)
 {
-    if (!(min.sign) && !(max.sign))
-    {
-        std::uniform_int_distribution<int> lenRange(max.digits.size(), min.digits.size());
-        int randLength = lenRange(gen);
-        digits.resize(randLength, 0);
-        do {
-            for (int i = randLength - 1; i >= 0; i--) digits.at(i) = dis(gen);
-        } while (*this < min || max < *this);
-        sign = false;
-    }
-    else if (!(min.sign) && max.sign)
-    {
-        BN bmax = max - min;
-        std::uniform_int_distribution<int> lenRange(1, bmax.digits.size());
-        int randLength = lenRange(gen);
-        digits.resize(randLength, 0);
-        do {
-            for (int i = randLength - 1; i >= 0; i--) digits.at(i) = dis(gen);
-        } while (bmax < *this);
-        *this = *this + min;
-    }
-    else if (min.sign && max.sign)
-    {
-        std::uniform_int_distribution<int> lenRange(min.digits.size(), max.digits.size());
-        int randLength = lenRange(gen);
-        digits.resize(randLength, 0);
-        do {
-            for (int i = randLength - 1; i >= 0; i--) digits.at(i) = dis(gen);
-        } while (*this < min || max < *this);
-    }
-    else
-    {
-        cout << "Error: wrong range borders at randomizing\n";
-        exit(1);
-    }
+    if (max < min) throw invalid_argument("randomizeRange: min > max");
+
+    // Сначала выбираем смещение в [0, max - min], затем прибавляем min.
+    // Старшее слово может быть нулём, поэтому диапазон доступен при любой длине.
+    BN span = max - min;
+    BN offset;
+    uniform_int_distribution<BASE> high(0, span.digits.back());
+    do {
+        offset.digits.resize(span.digits.size());
+        offset.digits.back() = high(gen);
+        for (size_t i = 0; i + 1 < offset.digits.size(); i++)
+            offset.digits[i] = dis(gen);
+        while (offset.digits.size() > 1 && offset.digits.back() == 0)
+            offset.digits.pop_back();
+    } while (offset > span);
+    *this = min + offset;
 }
 
 void BN::randomize(const int & length)
