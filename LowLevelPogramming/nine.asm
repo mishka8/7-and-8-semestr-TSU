@@ -145,6 +145,35 @@ _start:
     mov     edx, 1
     int     80h
 
+    ;выводим количество итераций 
+    mov     eax, 4
+    mov     ebx, 1
+    mov     ecx, outIterationsMsg
+    mov     edx, lenOutIterationsMsg
+    int     80h
+
+    ; Переводим число итераций из esi в десятичные цифры.
+    mov     eax, esi
+    mov     ebx, 10
+    mov     edi, BUFFER + 19
+    mov     byte [edi], 0xA
+
+    IterationDigits:
+        xor     edx, edx
+        div     ebx
+        add     dl, '0'
+        dec     edi
+        mov     [edi], dl
+        test    eax, eax
+        jnz     IterationDigits
+
+    mov     eax, 4
+    mov     ebx, 1
+    mov     ecx, edi
+    mov     edx, BUFFER + 20
+    sub     edx, edi
+    int     80h
+
     jmp     Exit
 
     Error:
@@ -327,6 +356,9 @@ section .data
     lenOutFuncMsg  equ $ - outFuncMsg
     outDiffMsg     db  "разница: "
     lenOutDiffMsg  equ $ - outDiffMsg
+
+    outIterationsMsg    db  "Количество итераций: "
+    lenOutIterationsMsg equ $ - outIterationsMsg
 
     NewLine        db  0xA
 
